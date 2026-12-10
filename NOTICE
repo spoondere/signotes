@@ -1,0 +1,12 @@
+Signotes
+Copyright 2026 saun_dere
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components keep their own licences:
+
+- Geist Mono typeface, by Vercel: SIL Open Font License 1.1
+  (licenses/GeistMono-OFL.txt), bundled in shared/src/commonMain/composeResources/font/.
+- Libraries fetched at build time (Kotlin, Compose Multiplatform, AndroidX, Room, Ktor,
+  kotlinx, Google ML Kit Digital Ink, the Onyx BOOX pen SDK, RxJava, HiddenApiBypass and
+  others) are not part of this repository and are used under their own licences and terms.

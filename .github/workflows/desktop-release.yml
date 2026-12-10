@@ -1,0 +1,107 @@
+# Builds the Windows installer (.msi) when a version tag is pushed, and attaches it to that
+# version's GitHub release (made by the Android workflow, or here if it doesn't exist yet).
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# The tag must match AppInfo.VERSION. The installer isn't code-signed yet, so Windows
+# SmartScreen shows "Windows protected your PC" until it is (More info → Run anyway).
+
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  msi:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check the tag matches AppInfo.VERSION
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/.*const val VERSION = "\([^"]*\)".*/\1/p' shared/src/commonMain/kotlin/app/signotes/AppInfo.kt)
+          echo "AppInfo.VERSION = $VERSION, tag = $TAG"
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG doesn't match AppInfo.VERSION $VERSION."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # jpackage (inside the JDK) builds the installer; JDK 21 also runs Gradle.
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the MSI
+        shell: pwsh
+        run: .\gradlew.bat :shared:packageMsi --stacktrace
+
+      - name: Name the installer
+        id: msi
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $src = Get-ChildItem shared/build/compose/binaries -Recurse -Filter *.msi | Select-Object -First 1
+          if (-not $src) { throw "No .msi was produced." }
+          $out = "Signotes-$version-windows-x64.msi"
+          Copy-Item $src.FullName $out
+          $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          "$hash  $out" | Out-File -Encoding ascii "$out.sha256"
+          "file=$out" >> $env:GITHUB_OUTPUT
+
+      # The Android workflow makes the release with its notes; wait for it (up to 20 minutes),
+      # otherwise make it here with the same notes.
+      - name: Attach to the GitHub release
+        shell: bash
+        run: |
+          FILE="${{ steps.msi.outputs.file }}"
+          for i in $(seq 1 40); do
+            if gh release view "$TAG" > /dev/null 2>&1; then break; fi
+            echo "Waiting for release $TAG ($i/40)…"
+            sleep 30
+          done
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            if [ -f .github/scripts/changelog_entry.py ]; then
+              python .github/scripts/changelog_entry.py "${{ steps.version.outputs.version }}" > release-notes.md
+            else
+              echo "Signotes ${{ steps.version.outputs.version }}" > release-notes.md
+            fi
+            gh release create "$TAG" --title "Signotes ${{ steps.version.outputs.version }}" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" "$FILE" "$FILE.sha256" --clobber
+
+      - name: Keep the installer as a build artifact too
+        uses: actions/upload-artifact@v4
+        with:
+          name: Signotes-${{ steps.version.outputs.version }}-msi
+          path: ${{ steps.msi.outputs.file }}
+          retention-days: 30

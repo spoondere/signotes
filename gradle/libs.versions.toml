@@ -1,0 +1,70 @@
+[versions]
+# Pinned 5 Dec 2026. Android Studio may offer newer patch versions; accepting them is fine.
+kotlin = "2.4.21"
+agp = "9.2.1"
+compose-multiplatform = "1.12.2"
+ksp = "2.3.12"
+room3 = "3.0.3"
+sqlite = "2.7.1"
+coroutines = "1.11.0"
+serialization = "1.12.0"
+activity-compose = "1.11.0"
+biometric = "1.1.0"
+# biometric 1.1.0 pulls in an old FragmentActivity that rejects Compose's activity-result request codes;
+# a current fragment library fixes that.
+fragment = "1.9.1"
+# Custom Tabs for Microsoft sign-in.
+browser = "1.10.0"
+# Front-buffered (low-latency) ink on Android 10+.
+graphics-core = "1.0.4"
+# OneDrive sync: HTTP client, one engine per platform.
+ktor = "3.6.1"
+# Handwriting recognition (Android): Google ML Kit Digital Ink, on-device.
+mlkit-ink = "19.0.0"
+# Polish: pen motion prediction, background sync.
+motionprediction = "1.0.0"
+work = "2.12.0"
+
+android-compileSdk = "37"
+android-targetSdk = "36"
+android-minSdk = "26"
+
+[libraries]
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "compose-multiplatform" }
+compose-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }
+
+room3-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room3" }
+room3-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room3" }
+sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+androidx-graphics-core = { module = "androidx.graphics:graphics-core", version.ref = "graphics-core" }
+
+androidx-motionprediction = { module = "androidx.input:input-motionprediction", version.ref = "motionprediction" }
+androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+mlkit-digital-ink = { module = "com.google.mlkit:digital-ink-recognition", version.ref = "mlkit-ink" }
+
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room3 = { id = "androidx.room3", version.ref = "room3" }
