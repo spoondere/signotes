@@ -1,5 +1,8 @@
 package app.signotes.ui
 
+import app.signotes.data.PageEntity
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -87,6 +90,11 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
     var deletePage by remember { mutableStateOf<String?>(null) }
     // Move to constellation: (notebook id, loose page id), one of them set.
     var moveOut by remember { mutableStateOf<Pair<String?, String?>?>(null) }
+    // Declutter: the empty untitled pages found, and whether it looked inside every notebook.
+    var clutter by remember { mutableStateOf<Pair<List<PageEntity>, Boolean>?>(null) }
+    val clutterScope = rememberCoroutineScope()
+    fun findClutter(all: Boolean) { clutterScope.launch { clutter = state.clutter(all, scene) to all } }
+    LaunchedEffect(scene) { map.linkFrom = null }
 
     LaunchedEffect(map.query, map.searchScope) { map.updateSearch() }
 
@@ -143,6 +151,7 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
         menu = { t, p -> menu = t to p },
         renameGroup = { id -> groupDlg = md.groupById[id] },
         renameFolder = { id -> folderDlg = md.folderById[id] },
+        link = { a, b -> state.linkPages(a, b); if (!prefs.showLinks) state.updatePrefs { it.copy(showLinks = true) } },
     )
 
     Column(Modifier.fillMaxSize().background(Sg.bg)) {
@@ -184,6 +193,8 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
                     SqButton("Links", { state.updatePrefs { it.copy(showLinks = !it.showLinks) } }, selected = prefs.showLinks, minHeight = 38.dp, size = 12.sp)
                     SqButton("Fit", { map.fit() }, minHeight = 38.dp, size = 12.sp)
                 }
+                // Declutter: empty untitled pages on this map; long-press for every notebook too.
+                SqButton("Declutter", { findClutter(false) }, minHeight = 38.dp, size = 12.sp, onLongClick = { findClutter(true) })
             }
             if (!compact) searchRow()
         }
@@ -243,8 +254,18 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
                     val br = badgeRect
                     if (morphFrom != null && morphStarted && br != null) BadgeMorph(morphFrom, br, mapOrigin, morphP.value, sceneNb.code)
                 }
+                // "Link to…": pick the other page.
+                map.linkFrom?.let { from ->
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(10.dp).hardShadow(3.dp).background(Sg.bg).border(Sg.border, Sg.acc).padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Txt("Tap a page to link it to “${md.pageById[from]?.title?.ifBlank { "Untitled" } ?: "this page"}”", size = 12.sp, weight = FontWeight.Bold)
+                        SqButton("Cancel", { map.linkFrom = null; map.tick++ }, minHeight = 34.dp, size = 12.sp)
+                    }
+                }
                 if (!compact) Txt(
-                    "Tap or double-click to open · click selects · drag to move · long-press or right-click for more · pinch or scroll to zoom",
+                    "Tap or double-click to open · drag to move · drag from a page's edge to link · long-press or right-click for more · pinch or scroll to zoom",
                     Modifier.align(Alignment.BottomEnd).padding(14.dp).background(Sg.bg).padding(horizontal = 6.dp, vertical = 2.dp),
                     size = 11.sp, color = Sg.mute,
                 )
@@ -265,6 +286,7 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
                     onNewPageIn = { state.newPage(it) },
                     onMovePage = { movePage = it },
                     onDeletePage = { deletePage = it },
+                    onLinkFrom = { map.linkFrom = it; map.tick++ },
                     onMoveOut = { nb, pg -> moveOut = nb to pg },
                     onUngroup = { state.setPageGroup(it, null) },
                     onRenameGroup = { groupDlg = md.groupById[it] },
@@ -319,6 +341,22 @@ fun MapScreen(state: AppState, data: LibraryData, md: MapData) {
     moveOut?.let { (nbId, pgId) ->
         val what = nbId?.let { id -> md.nbById[id]?.let { "${it.code} · ${it.name}" } } ?: pgId?.let { id -> "“${md.pageById[id]?.title?.ifBlank { "Untitled" } ?: "page"}”" } ?: ""
         MoveToConstellationDialog(state, what, { t -> state.moveToConstellation(t.id, notebookId = nbId, pageId = pgId) }, { moveOut = null })
+    }
+    clutter?.let { (found, all) ->
+        val where = if (all) "in this constellation, inside notebooks too" else scene?.let { md.nbById[it]?.let { nb -> "in ${nb.code} · ${nb.name}" } } ?: "among the loose pages"
+        if (found.isEmpty()) {
+            SgDialog("Declutter", { clutter = null }, width = 420.dp) {
+                Txt("No empty untitled pages $where.", size = 13.sp)
+                if (!all) Txt("Long-press Declutter to look inside every notebook.", size = 12.sp, color = Sg.mute)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SqButton("Done", { clutter = null }, selected = true) }
+            }
+        } else ConfirmDialog(
+            "Delete ${found.size} empty page${if (found.size == 1) "" else "s"}?",
+            "Untitled pages with nothing on them $where. Pages with a title, ink, text, images or links stay.",
+            "Delete ${found.size}",
+            { state.declutter(found); clutter = null },
+            { clutter = null },
+        )
     }
     deletePage?.let { pid ->
         val p = md.pageById[pid]
@@ -462,6 +500,7 @@ private fun NodeMenu(
     onNewPageIn: (String) -> Unit,
     onMovePage: (String) -> Unit,
     onDeletePage: (String) -> Unit,
+    onLinkFrom: (String) -> Unit,
     onMoveOut: (notebookId: String?, pageId: String?) -> Unit,
     onUngroup: (String) -> Unit,
     onRenameGroup: (String) -> Unit,
@@ -498,6 +537,7 @@ private fun NodeMenu(
             val p = md.pageById[target.id]
             title = p?.let { "${md.ids[it.id] ?: ""}  ${it.title.ifBlank { "Untitled" }}" } ?: "Page"
             items += "Open page" to { onOpenPage(target.id) }
+            items += "Link to…" to { onLinkFrom(target.id) }
             items += "Move to notebook…" to { onMovePage(target.id) }
             // Pages in a notebook move with their notebook; a loose page can move on its own.
             if (p != null && p.notebookId == null) items += "Move to constellation…" to { onMoveOut(null, target.id) }

@@ -126,7 +126,6 @@ fun LockDialog(state: AppState, req: LockDialogRequest) {
 fun PrivateSettings(state: AppState) {
     val s = state.prefs.lock
     val scope = rememberCoroutineScope()
-    Txt("Private pages", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
     if (s == null) {
         Txt("Set a master password to make pages or notebooks private.", size = 12.sp, color = Sg.mute)
         SqButton("Set master password…", { state.lockDialog = LockDialogRequest(LockMode.Set) })

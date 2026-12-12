@@ -11,12 +11,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -62,7 +66,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun LandingScreen(state: AppState, data: LibraryData, md: MapData) {
     var changelog by remember { mutableStateOf(false) }
-    var newMenu by remember { mutableStateOf(false) }
+    // Long-press flips a card over to show its extra choices: "new" or "map" (null = all face up).
+    var flipped by remember { mutableStateOf<String?>(null) }
     var creatingNb by remember { mutableStateOf(false) }
     var creatingConstellation by remember { mutableStateOf(false) }
     var catalogue by remember { mutableStateOf(false) }
@@ -116,6 +121,8 @@ fun LandingScreen(state: AppState, data: LibraryData, md: MapData) {
                     alpha = 1f - (-drag / fullH).coerceIn(0f, 0.8f)
                 }
                 .background(Color.Transparent)
+                // A tap outside the cards turns a flipped card face up again (taps on cards are theirs).
+                .pointerInput(Unit) { detectTapGestures { flipped = null } }
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragEnd = {
@@ -148,6 +155,28 @@ fun LandingScreen(state: AppState, data: LibraryData, md: MapData) {
             val mapSub = "$nbCount notebook${if (nbCount == 1) "" else "s"} | $pgCount page${if (pgCount == 1) "" else "s"}"
             val activeLine = state.active.let { "${it.code} · ${it.name}" }
 
+            // The backs of the cards (long-press flips them over).
+            fun flipBack() { flipped = null }
+            val newBack: @Composable (Dp) -> Unit = { tile ->
+                BackTiles {
+                    val nb = data.notebook(state.prefs.newPagesNotebookId)
+                    BackTile("Page", nb?.code ?: "XX", tile) { flipBack(); state.newPage(state.prefs.newPagesNotebookId) }
+                    BackTile("Notebook", "+", tile) { flipBack(); creatingNb = true }
+                    BackTile("Constellation", "+", tile) { flipBack(); creatingConstellation = true }
+                }
+            }
+            val mapBack: @Composable (Dp) -> Unit = { tile ->
+                BackTiles {
+                    state.constellations.filter { !it.deleted }.sortedWith(compareBy({ !it.isMain }, { it.code })).forEach { c ->
+                        BackTile(c.name, c.code, tile, active = c.id == state.activeId, locked = state.isLocked(c)) {
+                            flipBack()
+                            state.switchConstellation(c.id) { reveal() }
+                        }
+                    }
+                    BackTile("More…", "···", tile) { flipBack(); catalogue = true }
+                }
+            }
+
             if (wide) {
                 // Desktop windows can be very large: the cards stay a comfortable size with margins around them.
                 val desktop = Platform.name == "Desktop"
@@ -155,20 +184,24 @@ fun LandingScreen(state: AppState, data: LibraryData, md: MapData) {
                 val maxSide = if (desktop) 280.dp else 420.dp
                 val side: Dp = min(min((usableW - gap * 2) / 3, boxH - 300.dp), maxSide).coerceAtLeast(160.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    BigCard("New", newSub, Modifier.size(side).zoomIn(0), { state.newPage(state.prefs.newPagesNotebookId) }, titleSize = (side.value * 0.17f).coerceIn(30f, 46f), onLongClick = { newMenu = true }) {
+                    BigCard("New", newSub, Modifier.size(side).zoomIn(0), { state.newPage(state.prefs.newPagesNotebookId) }, titleSize = (side.value * 0.17f).coerceIn(30f, 46f), onLongClick = { flipped = "new" },
+                        flipped = flipped == "new", onFlipBack = ::flipBack, back = { newBack(side * 0.27f) }) {
                         IcoPlusBig(Color(0xFF7A7A7A), side * 0.2f)
                     }
                     BigCard("Open", "Open a previous page", Modifier.size(side).zoomIn(1), { state.go(View.Open) }, titleSize = (side.value * 0.17f).coerceIn(30f, 46f)) {
                         IcoGridSquares(Color(0xFF7A7A7A), side * 0.22f)
                     }
-                    BigCard("Map", mapSub, Modifier.size(side).zoomIn(2), { reveal() }, titleSize = (side.value * 0.17f).coerceIn(30f, 46f), onLongClick = { catalogue = true }, heading = activeLine, topGlyph = { MapGlyph(Modifier.align(Alignment.TopEnd).width(side * 0.72f).height(side * 0.58f)) })
+                    BigCard("Map", mapSub, Modifier.size(side).zoomIn(2), { reveal() }, titleSize = (side.value * 0.17f).coerceIn(30f, 46f), onLongClick = { flipped = "map" }, heading = activeLine, topGlyph = { MapGlyph(Modifier.align(Alignment.TopEnd).width(side * 0.72f).height(side * 0.58f)) },
+                        flipped = flipped == "map", onFlipBack = ::flipBack, back = { mapBack(side * 0.27f) })
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
                     val m = Modifier.fillMaxWidth().height(124.dp)
-                    BigCard("New", newSub, m.zoomIn(0), { state.newPage(state.prefs.newPagesNotebookId) }, onLongClick = { newMenu = true }) { IcoPlusBig(Color(0xFF7A7A7A), 26.dp) }
+                    BigCard("New", newSub, m.zoomIn(0), { state.newPage(state.prefs.newPagesNotebookId) }, onLongClick = { flipped = "new" },
+                        flipped = flipped == "new", onFlipBack = ::flipBack, back = { newBack(64.dp) }) { IcoPlusBig(Color(0xFF7A7A7A), 26.dp) }
                     BigCard("Open", "Open a previous page", m.zoomIn(1), { state.go(View.Open) }) { IcoGridSquares(Color(0xFF7A7A7A), 26.dp) }
-                    BigCard("Map", mapSub, m.zoomIn(2), { reveal() }, onLongClick = { catalogue = true }, heading = activeLine, topGlyph = { MapGlyph(Modifier.align(Alignment.TopEnd).width(130.dp).height(86.dp)) })
+                    BigCard("Map", mapSub, m.zoomIn(2), { reveal() }, onLongClick = { flipped = "map" }, heading = activeLine, topGlyph = { MapGlyph(Modifier.align(Alignment.TopEnd).width(130.dp).height(86.dp)) },
+                        flipped = flipped == "map", onFlipBack = ::flipBack, back = { mapBack(64.dp) })
                 }
             }
 
@@ -182,29 +215,25 @@ fun LandingScreen(state: AppState, data: LibraryData, md: MapData) {
             Txt("↑  Swipe up for the map", Modifier.clickable { reveal() }.padding(6.dp), size = 12.sp, color = Sg.mute)
         }
 
-        // Footer: the version on this device; tap for the changelog.
-        Txt(
-            "${app.signotes.AppInfo.NAME} ${app.signotes.AppInfo.VERSION} · Changelog",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clickable { changelog = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-            size = 11.sp, color = Sg.mute,
-        )
+        // Footer: the version on this device; tap for the changelog. A newer release shows beside it.
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(
+                "${app.signotes.AppInfo.NAME} ${app.signotes.AppInfo.VERSION} · Changelog",
+                Modifier.clickable { changelog = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+                size = 11.sp, color = Sg.mute,
+            )
+            state.updates.latest?.let { r ->
+                Txt(
+                    "Update to ${r.version}",
+                    Modifier.clickable { state.updates.showDialog = true }.background(Sg.acc).padding(horizontal = 8.dp, vertical = 4.dp),
+                    size = 11.sp, weight = FontWeight.Bold, color = Color.White,
+                )
+            }
+        }
     }
 
     if (changelog) ChangelogDialog { changelog = false }
 
-    // Long-press New: page, notebook or constellation.
-    if (newMenu) {
-        SgDialog("New", { newMenu = false }, width = 360.dp) {
-            Column(Modifier.border(Sg.border, Sg.soft)) {
-                MenuRow(data.notebook(state.prefs.newPagesNotebookId)?.let { "Page in ${it.code} · ${it.name}" } ?: "Loose page") {
-                    newMenu = false; state.newPage(state.prefs.newPagesNotebookId)
-                }
-                MenuRow("Notebook…") { newMenu = false; creatingNb = true }
-                MenuRow("Constellation…") { newMenu = false; creatingConstellation = true }
-            }
-            Txt("In ${state.active.code} · ${state.active.name}", size = 12.sp, color = Sg.mute)
-        }
-    }
     if (creatingNb) {
         NotebookDialog(
             existing = null,
@@ -231,25 +260,75 @@ private fun BigCard(
     onClick: () -> Unit,
     titleSize: Float = 46f,
     topGlyph: (@Composable BoxScope.() -> Unit)? = null,
-    /** Long-press (or right-click) action. */
+    /** Long-press (or right-click) action: flips the card when it has a [back]. */
     onLongClick: (() -> Unit)? = null,
     /** A bold line between the title and the subtitle (the Map card's active constellation). */
     heading: String? = null,
+    /** Shows the back of the card (turned over with a flip). */
+    flipped: Boolean = false,
+    onFlipBack: () -> Unit = {},
+    back: (@Composable () -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
 ) {
-    val click = if (onLongClick != null) Modifier.onRightClick { onLongClick() }.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    else Modifier.clickable(onClick = onClick)
-    Box(modifier.background(Sg.bg).border(2.dp, Sg.ink).then(click).padding(22.dp)) {
-        topGlyph?.invoke(this)
-        Column(Modifier.align(Alignment.BottomStart)) {
-            if (icon != null) {
-                icon()
-                Box(Modifier.height(8.dp))
+    val rot by animateFloatAsState(if (flipped) 180f else 0f, if (Sg.eInk) snap() else tween(420, easing = FastOutSlowInEasing))
+    val density = LocalDensity.current.density
+    Box(modifier.graphicsLayer { rotationY = rot; cameraDistance = 14f * density }) {
+        if (rot <= 90f) {
+            val click = if (onLongClick != null) Modifier.onRightClick { onLongClick() }.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            else Modifier.clickable(onClick = onClick)
+            Box(Modifier.fillMaxSize().background(Sg.bg).border(2.dp, Sg.ink).then(click).padding(22.dp)) {
+                topGlyph?.invoke(this)
+                Column(Modifier.align(Alignment.BottomStart)) {
+                    if (icon != null) {
+                        icon()
+                        Box(Modifier.height(8.dp))
+                    }
+                    Txt(title, size = titleSize.sp, weight = FontWeight.Bold)
+                    heading?.let { Txt(it, size = 14.sp, weight = FontWeight.Bold, maxLines = 1) }
+                    Txt(subtitle, size = 13.sp, color = Sg.sub, maxLines = 2)
+                }
             }
-            Txt(title, size = titleSize.sp, weight = FontWeight.Bold)
-            heading?.let { Txt(it, size = 14.sp, weight = FontWeight.Bold, maxLines = 1) }
-            Txt(subtitle, size = 13.sp, color = Sg.sub, maxLines = 2)
+        } else if (back != null) {
+            // The back, turned the right way round, in the card's own colours; tap outside, the bar, or right-click to flip it back.
+            Column(
+                Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }.background(Sg.bg).border(2.dp, Sg.ink).onRightClick { onFlipBack() }
+                    .pointerInput(Unit) { detectTapGestures { } } // taps on the card itself don't count as outside
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onFlipBack), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(title, Modifier.weight(1f), size = 14.sp, weight = FontWeight.Bold)
+                    Txt("×", Modifier.padding(horizontal = 6.dp), size = 18.sp)
+                }
+                Box(Modifier.fillMaxWidth().weight(1f)) { back() }
+            }
         }
+    }
+}
+
+/** The tiles on the back of a landing card, wrapping and scrolling when there are many. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackTiles(content: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+/** One choice on the back of a card: a square with a big mark and a label (a constellation, or "+ Notebook"). */
+@Composable
+private fun BackTile(label: String, mark: String, side: Dp, active: Boolean = false, locked: Boolean = false, onClick: () -> Unit) {
+    val s = side.coerceAtLeast(64.dp)
+    Column(
+        Modifier.size(s).background(if (active) Sg.acc else Sg.bg).border(1.5.dp, if (active) Sg.acc else Sg.ink).clickable(onClick = onClick).padding(7.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(mark, size = (s.value * 0.2f).coerceIn(13f, 24f).sp, weight = FontWeight.Bold, color = if (active) Color.White else Sg.ink, maxLines = 1)
+            if (locked) Box(Modifier.padding(start = 4.dp)) { IcoLock(if (active) Color.White else Sg.mute, true, 11.dp) }
+        }
+        Txt(label, size = 11.sp, color = if (active) Color.White else Sg.sub, maxLines = 2)
     }
 }
 

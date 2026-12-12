@@ -53,6 +53,8 @@ import androidx.compose.ui.window.Popup
 import app.signotes.data.LinkEntity
 import app.signotes.model.TextBox
 import app.signotes.platform.Crypto
+import app.signotes.platform.Platform
+import androidx.compose.ui.unit.Dp
 import app.signotes.platform.imagePickerAvailable
 import app.signotes.platform.rememberImagePicker
 import kotlinx.coroutines.launch
@@ -105,7 +107,9 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
 
     val nb = data.notebook(page.notebookId)
     var mode by remember { mutableStateOf(PageTool.Draw) }
-    var paneOpen by remember { mutableStateOf(true) }
+    // The tool panel opens only when asked (tap the active tool again) and hides when you start writing.
+    var paneOpen by remember { mutableStateOf(false) }
+    var clearMenu by remember { mutableStateOf(false) }
     var pageDialog by remember { mutableStateOf(false) }
     var dateDialog by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf(false) }
@@ -145,13 +149,14 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
     }
 
     fun pick(m: PageTool) {
-        if (mode == m && m != PageTool.Hand) paneOpen = !paneOpen else { mode = m; paneOpen = true }
+        // A new tool keeps the panel as it is; tapping the active tool again opens or closes it.
+        if (mode == m && m != PageTool.Hand) paneOpen = !paneOpen else mode = m
     }
 
     // Keyboard shortcuts for this page (see Keys.kt for the full list).
     DisposableEffect(state, editor) {
         state.pageKeys = pk@{ e, ctrl, typing ->
-            fun use(m: PageTool) { mode = m; if (m != PageTool.Hand) paneOpen = true }
+            fun use(m: PageTool) { mode = m }
             fun useTool(t: Tool) { state.updatePrefs { it.copy(tool = t.code) }; use(PageTool.Draw) }
             fun zoomBy(f: Float) { editor.zoomCmd = (editor.zoom * f).coerceIn(MIN_ZOOM, MAX_ZOOM) }
             when {
@@ -203,6 +208,8 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
     }
 
     val compact = LocalCompact.current
+    // Touch devices (Android, iOS) or a phone-width window: undo, redo and zoom sit at the top of the page.
+    val topControls = compact || Platform.name != "Desktop"
     Column(Modifier.fillMaxSize().background(Sg.bg)) {
         if (compact) {
             // ---- phone header: title row with tabs and a menu; subheading and save state; tools ----
@@ -220,7 +227,7 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                     val more = buildList<MenuItem> {
                         add("New page" to { state.newPage(page.notebookId) })
                         if (imagePickerAvailable) add("Insert image…" to { pickImage() })
-                        add("Insert text box" to { mode = PageTool.Text; paneOpen = true })
+                        add("Insert text box" to { mode = PageTool.Text })
                         add((if (linkCount > 0) "Links ($linkCount)…" else "Link…") to { linkDialog = true })
                         add("Page details…" to { pageDialog = true })
                         add("Page date…" to { dateDialog = true })
@@ -258,9 +265,6 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                         QuickInk(state, tool, compact = true)
                     }
                     Spacer(Modifier.width(8.dp))
-                    IconSq({ editor.undo() }, enabled = editor.canUndo, side = 42.dp) { IcoUndo(it) }
-                    IconSq({ editor.redo() }, enabled = editor.canRedo, side = 42.dp) { IcoRedo(it) }
-                    Spacer(Modifier.width(8.dp))
                     Column {
                         CopyId(state, data.ids[page.id] ?: "", 11.sp) { Txt("${nb?.code ?: LOOSE_CODE}  ${if (it) "Copied" else data.ids[page.id] ?: ""}", size = 11.sp, color = if (it) Sg.acc else Sg.mute, maxLines = 1) }
                         Txt(dotDateTime(page.pageDate), Modifier.clickable { dateDialog = true }, size = 11.sp, color = Sg.mute)
@@ -283,7 +287,7 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                                     if (imagePickerAvailable) {
                                         Txt("Image…", Modifier.fillMaxWidth().clickable { insertMenu = false; pickImage() }.padding(12.dp))
                                     }
-                                    Txt("Text box", Modifier.fillMaxWidth().clickable { insertMenu = false; mode = PageTool.Text; paneOpen = true }.padding(12.dp))
+                                    Txt("Text box", Modifier.fillMaxWidth().clickable { insertMenu = false; mode = PageTool.Text }.padding(12.dp))
                                 }
                             }
                         }
@@ -291,8 +295,19 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                     SqButton(if (linkCount > 0) "Link ($linkCount)" else "Link", { linkDialog = true }, minHeight = 32.dp, size = 12.sp)
                     SqButton("Page", { pageDialog = true }, minHeight = 32.dp, size = 12.sp)
                     SqButton("Export", { state.exportRequest = ExportTarget.Page(page.id) }, minHeight = 32.dp, size = 12.sp)
-                    SqButton("Clear", { confirmClear = true }, minHeight = 32.dp, size = 12.sp, enabled = !editor.isEmpty)
-                    SqButton("Delete", { confirmDelete = true }, minHeight = 32.dp, size = 12.sp)
+                    // Clear: tap clears; long-press (or right-click) offers Clear page or Delete page.
+                    Box {
+                        SqButton("Clear", { if (!editor.isEmpty) confirmClear = true else clearMenu = true }, minHeight = 32.dp, size = 12.sp, onLongClick = { clearMenu = true })
+                        if (clearMenu) {
+                            Popup(offset = IntOffset(0, 40), onDismissRequest = { clearMenu = false }) {
+                                app.signotes.platform.PenBlock()
+                                Column(Modifier.widthIn(min = 180.dp, max = 260.dp).hardShadow(4.dp).background(Sg.bg).border(Sg.border, Sg.ink)) {
+                                    if (!editor.isEmpty) MenuRow("Clear page…") { clearMenu = false; confirmClear = true }
+                                    MenuRow("Delete page…", danger = true) { clearMenu = false; confirmDelete = true }
+                                }
+                            }
+                        }
+                    }
                     SqButton("Settings", { state.settingsOpen = true }, minHeight = 32.dp, size = 12.sp)
                     if (state.hasPassword) LockButton(state, 32.dp, 12.sp)
                 }
@@ -366,6 +381,8 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onContextMenu = { screen, at -> pageMenu = screen to at },
                         fitWidth = pageAreaW,
+                        onInk = { if (paneOpen) paneOpen = false },
+                        zoomChip = !topControls,
                     )
                 }
                 // The tool panel slides in from the right (and out again).
@@ -398,7 +415,16 @@ fun PageScreen(state: AppState, data: LibraryData, pageId: String) {
                     contentAlignment = Alignment.Center,
                 ) { Txt("‹", size = 16.sp) }
             }
-            if (!compact) Row(Modifier.align(Alignment.BottomStart).padding(12.dp).penExclude(), verticalAlignment = Alignment.CenterVertically) {
+            if (topControls) {
+                // Phones and tablets: undo and redo at the top of the page, away from a resting palm;
+                // zoom at the top right (tap the % for page width).
+                val side = if (compact) 38.dp else 42.dp
+                Row(Modifier.align(Alignment.TopStart).padding(8.dp).penExclude(), verticalAlignment = Alignment.CenterVertically) {
+                    IconSq({ editor.undo() }, enabled = editor.canUndo, side = side) { IcoUndo(it) }
+                    IconSq({ editor.redo() }, enabled = editor.canRedo, side = side) { IcoRedo(it) }
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).penExclude()) { ZoomControls(editor, side, compact) }
+            } else Row(Modifier.align(Alignment.BottomStart).padding(12.dp).penExclude(), verticalAlignment = Alignment.CenterVertically) {
                 IconSq({ editor.undo() }, enabled = editor.canUndo, side = 46.dp) { IcoUndo(it) }
                 IconSq({ editor.redo() }, enabled = editor.canRedo, side = 46.dp) { IcoRedo(it) }
                 Spacer(Modifier.width(10.dp))
@@ -662,12 +688,12 @@ private fun SlideUpSheet(visible: Boolean, modifier: Modifier, content: @Composa
 
 /** Zoom out / level (click for page width) / zoom in, beside undo and redo. Pinch and Ctrl + wheel also zoom. */
 @Composable
-private fun ZoomControls(editor: app.signotes.state.PageEditor) {
+private fun ZoomControls(editor: app.signotes.state.PageEditor, h: Dp = 46.dp, narrow: Boolean = false) {
     fun zoomTo(z: Float) { editor.zoomCmd = z.coerceIn(app.signotes.state.MIN_ZOOM, app.signotes.state.MAX_ZOOM) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SqButton("−", { zoomTo(editor.zoom / 1.25f) }, minHeight = 46.dp, enabled = editor.zoom > app.signotes.state.MIN_ZOOM + 0.001f)
-        SqButton("${(editor.zoom * 100).roundToInt()}%", { zoomTo(1f) }, Modifier.width(76.dp), minHeight = 46.dp, size = 12.sp)
-        SqButton("+", { zoomTo(editor.zoom * 1.25f) }, minHeight = 46.dp, enabled = editor.zoom < app.signotes.state.MAX_ZOOM - 0.001f)
+        SqButton("−", { zoomTo(editor.zoom / 1.25f) }, minHeight = h, enabled = editor.zoom > app.signotes.state.MIN_ZOOM + 0.001f)
+        SqButton("${(editor.zoom * 100).roundToInt()}%", { zoomTo(1f) }, Modifier.width(if (narrow) 62.dp else 76.dp), minHeight = h, size = 12.sp)
+        SqButton("+", { zoomTo(editor.zoom * 1.25f) }, minHeight = h, enabled = editor.zoom < app.signotes.state.MAX_ZOOM - 0.001f)
     }
 }
 

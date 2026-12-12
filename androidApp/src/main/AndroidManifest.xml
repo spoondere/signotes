@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- In-app updates from GitHub Releases: hand the downloaded APK to Android's installer.
+         Not allowed on Google Play; move to a github-only flavor before any Play release. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Microsoft sign-in opens a Custom Tab; Android 11+ needs these to see which browsers can. -->
     <queries>
         <package android:name="com.android.chrome" />
@@ -43,6 +47,17 @@
                 <data android:scheme="signotes" android:host="auth" />
             </intent-filter>
         </activity>
+
+        <!-- In-app updates: shares the downloaded APK (filesDir/updates) with the installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -123,7 +123,23 @@ fun NotebookDialog(
     var pickColour by remember { mutableStateOf(false) }
     if (pickColour) ColourPickerDialog(parseHex(colour) ?: Sg.mute, { c -> colour = c; hex = c }, { pickColour = false })
 
-    SgDialog(if (existing == null) "New notebook" else "Edit notebook", onDismiss) {
+    fun save() {
+        val c = normaliseCode(code)
+        error = when {
+            c.length != 2 -> "The notebook ID needs exactly two letters or digits."
+            c == LOOSE_CODE -> "XX is kept for loose pages. Pick another ID."
+            c in taken -> "“$c” is already used by ${notebooks.first { it.code == c }.name}."
+            else -> null
+        }
+        if (error == null) {
+            onSave(name.trim().ifBlank { "Untitled notebook" }, c, sub.trim(), desc.trim(), colour, folderId, newFolder?.trim()?.ifBlank { "New folder" }, priv)
+            onDismiss()
+        }
+    }
+    // A new notebook with a name is made, not lost, when you tap outside the dialog (Cancel still cancels).
+    val outside = { if (existing == null && name.isNotBlank()) save() else onDismiss() }
+
+    SgDialog(if (existing == null) "New notebook" else "Edit notebook", outside) {
         Field(name, {
             name = it
             if (!codeTouched) code = suggestCode(it.ifBlank { "Notebook" }, taken)
@@ -195,19 +211,7 @@ fun NotebookDialog(
             if (existing != null) SqButton("Delete notebook", { confirmDelete = true })
             Spacer(Modifier.weight(1f))
             SqButton("Cancel", onDismiss)
-            SqButton("Save", {
-                val c = normaliseCode(code)
-                error = when {
-                    c.length != 2 -> "The notebook ID needs exactly two letters or digits."
-                    c == LOOSE_CODE -> "XX is kept for loose pages. Pick another ID."
-                    c in taken -> "“$c” is already used by ${notebooks.first { it.code == c }.name}."
-                    else -> null
-                }
-                if (error == null) {
-                    onSave(name.trim().ifBlank { "Untitled notebook" }, c, sub.trim(), desc.trim(), colour, folderId, newFolder?.trim()?.ifBlank { "New folder" }, priv)
-                    onDismiss()
-                }
-            }, accent = true)
+            SqButton(if (existing == null) "Create" else "Save", { save() }, accent = true)
         }
     }
     if (confirmDelete && existing != null) {
@@ -286,73 +290,113 @@ fun SettingsDialog(state: AppState, onDismiss: () -> Unit) {
     var shortcuts by remember { mutableStateOf(false) }
     if (shortcuts) { ShortcutsDialog { shortcuts = false }; return }
     SgDialog("Settings", onDismiss) {
-        Txt("Input", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
-        SqButton("Keyboard shortcuts…", { shortcuts = true }, size = 12.sp)
-        ToggleRow("Stylus only", "Fingers scroll and only the pen draws, so a resting palm leaves no marks.", p.stylusOnly, { v ->
-            state.updatePrefs { it.copy(stylusOnly = v) }
-        }, Modifier.fillMaxWidth())
-        if (!p.stylusOnly) ToggleRow("Palm rejection", "While you use the pen (touching or hovering), a finger or palm on the screen doesn't draw. Fingers draw again a moment after the pen leaves.", p.palmRejection, { v ->
-            state.updatePrefs { it.copy(palmRejection = v) }
-        }, Modifier.fillMaxWidth())
-        ToggleRow("Pressure sensitivity", "Pen and pencil width follow stylus pressure.", p.pressure, { v ->
-            state.updatePrefs { it.copy(pressure = v) }
-        }, Modifier.fillMaxWidth())
-        if (app.signotes.platform.FrontInk.supported) ToggleRow(
-            "Low-latency ink",
-            "Pen and marker strokes appear on screen sooner, drawn straight to the display while you write. Turn off if ink flickers or shows in the wrong place.",
-            p.lowLatencyInk, { v -> state.updatePrefs { it.copy(lowLatencyInk = v) } }, Modifier.fillMaxWidth(),
-        )
-        if (app.signotes.platform.PenLayer.supported) ToggleRow(
-            "Boox pen",
-            "On Boox tablets the e-ink display itself draws pen, pencil and marker strokes as you write, which is much faster. " +
-                "The app's own drawing replaces it when you lift the pen. Turn off if strokes land in the wrong place.",
-            p.booxPen, { v -> state.updatePrefs { it.copy(booxPen = v) } }, Modifier.fillMaxWidth(),
-        )
-        if (app.signotes.platform.PenLayer.supported && p.booxPen) {
-            // What the Boox pen layer is doing (refreshes while Settings is open).
-            var tick by remember { mutableStateOf(0) }
-            LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); tick++ } }
-            val status = remember(tick) { app.signotes.platform.PenLayer.status }
-            Txt(status, Modifier.fillMaxWidth().background(Sg.soft).padding(8.dp), size = 11.sp, color = Sg.sub)
-        }
-        if (app.signotes.platform.PenPredictor.supported) ToggleRow(
-            "Pen prediction",
-            "Draws a short guess of where the pen is heading, so the line keeps up with the nib. Turn off on e-ink or other slow screens, where the guess can show as a stray tail.",
-            p.penPrediction, { v -> state.updatePrefs { it.copy(penPrediction = v) } }, Modifier.fillMaxWidth(),
-        )
-        Txt("Appearance", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
-        ToggleRow(
-            "E-ink display",
-            "For e-paper screens such as Boox: darker greys, black outlines on page tiles, a plain white map, and no animations between views. " +
-                "Turning it on also stops Map drift and pen prediction; you can turn those back on.",
-            p.eInk, { v ->
-                state.updatePrefs { if (v) it.copy(eInk = true, mapDrift = false, penPrediction = false) else it.copy(eInk = false) }
-            }, Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SqButton("Light", { state.updatePrefs { it.copy(darkMode = false) } }, selected = !p.darkMode, size = 12.sp)
-            SqButton("Dark", { state.updatePrefs { it.copy(darkMode = true) } }, selected = p.darkMode, size = 12.sp)
-        }
-        Txt("Dark mode changes the app around your pages; the pages themselves stay white so ink colours look the same.", size = 12.sp, color = Sg.mute)
-        ToggleRow("Map drift", "Tiles on the map float gently in place. Off: they stay still once arranged.", p.mapDrift, { v ->
-            state.updatePrefs { it.copy(mapDrift = v) }
-        }, Modifier.fillMaxWidth())
-        Txt("New pages", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Paper.entries.forEach { pp ->
-                SqButton(pp.label, { state.updatePrefs { it.copy(defaultPaper = pp.name.lowercase()) } }, selected = Paper.of(p.defaultPaper) == pp, size = 12.sp)
+        SettingsSection("Pen and input", "Stylus, palm rejection, pressure, low-latency ink, shortcuts") {
+            ToggleRow("Stylus only", "Fingers scroll and only the pen draws, so a resting palm leaves no marks.", p.stylusOnly, { v ->
+                state.updatePrefs { it.copy(stylusOnly = v) }
+            }, Modifier.fillMaxWidth())
+            if (!p.stylusOnly) ToggleRow("Palm rejection", "While you use the pen (touching or hovering), a finger or palm on the screen doesn't draw. Fingers draw again a moment after the pen leaves.", p.palmRejection, { v ->
+                state.updatePrefs { it.copy(palmRejection = v) }
+            }, Modifier.fillMaxWidth())
+            ToggleRow("Pressure sensitivity", "Pen and pencil width follow stylus pressure.", p.pressure, { v ->
+                state.updatePrefs { it.copy(pressure = v) }
+            }, Modifier.fillMaxWidth())
+            if (app.signotes.platform.FrontInk.supported) ToggleRow(
+                "Low-latency ink",
+                "Pen and marker strokes appear on screen sooner, drawn straight to the display while you write. Turn off if ink flickers or shows in the wrong place.",
+                p.lowLatencyInk, { v -> state.updatePrefs { it.copy(lowLatencyInk = v) } }, Modifier.fillMaxWidth(),
+            )
+            if (app.signotes.platform.PenLayer.supported) ToggleRow(
+                "Boox pen",
+                "On Boox tablets the e-ink display itself draws pen, pencil and marker strokes as you write, which is much faster. " +
+                    "The app's own drawing replaces it when you lift the pen. Turn off if strokes land in the wrong place.",
+                p.booxPen, { v -> state.updatePrefs { it.copy(booxPen = v) } }, Modifier.fillMaxWidth(),
+            )
+            if (app.signotes.platform.PenLayer.supported && p.booxPen) {
+                // What the Boox pen layer is doing (refreshes while Settings is open).
+                var tick by remember { mutableStateOf(0) }
+                LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); tick++ } }
+                val status = remember(tick) { app.signotes.platform.PenLayer.status }
+                Txt(status, Modifier.fillMaxWidth().background(Sg.soft).padding(8.dp), size = 11.sp, color = Sg.sub)
             }
+            if (app.signotes.platform.PenPredictor.supported) ToggleRow(
+                "Pen prediction",
+                "Draws a short guess of where the pen is heading, so the line keeps up with the nib. Turn off on e-ink or other slow screens, where the guess can show as a stray tail.",
+                p.penPrediction, { v -> state.updatePrefs { it.copy(penPrediction = v) } }, Modifier.fillMaxWidth(),
+            )
+            SqButton("Keyboard shortcuts…", { shortcuts = true }, size = 12.sp)
         }
-        HandwritingSettings(state)
-        PrivateSettings(state)
-        BackupSettings(state)
-        SyncSettings(state)
-        Txt("Storage", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
-        Txt("Saved on this device, automatically.\n${Platform.dataDir()}", size = 12.sp, color = Sg.mute)
-        Txt("About", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
-        Txt("${app.signotes.AppInfo.NAME} ${app.signotes.AppInfo.VERSION} · ${Platform.name}\nBy ${app.signotes.AppInfo.AUTHOR}", size = 12.sp, color = Sg.mute)
+        SettingsSection("Display", "E-ink, light or dark, map drift" + if (Platform.name == "Desktop") ", full screen" else "") {
+            ToggleRow(
+                "E-ink display",
+                "For e-paper screens such as Boox: darker greys, black outlines on page tiles, a plain white map, and no animations between views. " +
+                    "Turning it on also stops Map drift and pen prediction; you can turn those back on.",
+                p.eInk, { v ->
+                    state.updatePrefs { if (v) it.copy(eInk = true, mapDrift = false, penPrediction = false) else it.copy(eInk = false) }
+                }, Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SqButton("Light", { state.updatePrefs { it.copy(darkMode = false) } }, selected = !p.darkMode, size = 12.sp)
+                SqButton("Dark", { state.updatePrefs { it.copy(darkMode = true) } }, selected = p.darkMode, size = 12.sp)
+            }
+            Txt("Dark mode changes the app around your pages; the pages themselves stay white so ink colours look the same.", size = 12.sp, color = Sg.mute)
+            ToggleRow("Map drift", "Tiles on the map float gently in place. Off: they stay still once arranged.", p.mapDrift, { v ->
+                state.updatePrefs { it.copy(mapDrift = v) }
+            }, Modifier.fillMaxWidth())
+            if (Platform.name == "Desktop") ToggleRow(
+                "Full screen",
+                "Borderless, over the whole screen and the taskbar. F11 turns it on and off.",
+                state.fullscreen, { v -> state.fullscreen = v }, Modifier.fillMaxWidth(),
+            )
+        }
+        SettingsSection("Pages and handwriting", "Paper for new pages, handwriting recognition") {
+            Txt("Paper for new pages", size = 12.sp, color = Sg.mute)
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Paper.entries.forEach { pp ->
+                    SqButton(pp.label, { state.updatePrefs { it.copy(defaultPaper = pp.name.lowercase()) } }, selected = Paper.of(p.defaultPaper) == pp, size = 12.sp)
+                }
+            }
+            HandwritingSettings(state)
+        }
+        SettingsSection("Private pages", if (state.hasPassword) "Master password set" else "Master password, locking") {
+            PrivateSettings(state)
+        }
+        SettingsSection("Sync and backup", "OneDrive sync, export and import") {
+            SyncSettings(state)
+            BackupSettings(state)
+        }
+        if (state.updates.supported) SettingsSection("Updates", state.updates.latest?.let { "Version ${it.version} is available" } ?: "Check GitHub for a newer version", highlight = state.updates.latest != null) {
+            UpdateSettings(state)
+        }
+        SettingsSection("About and storage", "${app.signotes.AppInfo.NAME} ${app.signotes.AppInfo.VERSION} · ${Platform.name}") {
+            Txt("Saved on this device, automatically.\n${Platform.dataDir()}", size = 12.sp, color = Sg.mute)
+            Txt("${app.signotes.AppInfo.NAME} ${app.signotes.AppInfo.VERSION} · ${Platform.name}\nBy ${app.signotes.AppInfo.AUTHOR} · ${app.signotes.AppInfo.LICENSE}", size = 12.sp, color = Sg.mute)
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SqButton("Done", onDismiss, selected = true) }
+    }
+}
+
+/** Sections open in Settings, kept while the app runs so Settings reopens as it was left. */
+private val openSettings = androidx.compose.runtime.mutableStateListOf<String>()
+
+/** A Settings category: a bar with its name and what's inside; tap to open or close it. */
+@Composable
+private fun SettingsSection(title: String, summary: String, highlight: Boolean = false, content: @Composable () -> Unit) {
+    val open = title in openSettings
+    Column(Modifier.fillMaxWidth().border(Sg.border, if (highlight) Sg.acc else Sg.ink)) {
+        Row(
+            Modifier.fillMaxWidth().background(if (open) Sg.soft else Sg.bg)
+                .clickable { if (open) openSettings.remove(title) else openSettings.add(title) }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Txt(title, size = 14.sp, weight = FontWeight.Bold, color = if (highlight) Sg.acc else Sg.ink)
+                if (!open) Txt(summary, size = 11.sp, color = Sg.mute, maxLines = 1)
+            }
+            Txt(if (open) "−" else "+", size = 18.sp, weight = FontWeight.Bold)
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     }
 }
 

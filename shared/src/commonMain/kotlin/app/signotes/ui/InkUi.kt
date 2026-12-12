@@ -23,7 +23,6 @@ private val INK_LANGS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HandwritingSettings(state: AppState) {
-    Txt("Handwriting", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
     if (!Handwriting.available) {
         Txt(
             "Recognition runs on Android (and on iPad later). Text recognised on your other devices syncs here, so search still finds handwritten words.",

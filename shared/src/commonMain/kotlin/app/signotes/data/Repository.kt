@@ -483,6 +483,24 @@ class Repository(private val db: SignotesDb, private val root: String = Platform
 
     // ---- links (one row per pair, pageA < pageB) ----
 
+    /**
+     * True if a page has ink, text boxes or images saved. Looks inside the files: opening a page can
+     * leave an empty objects file, and erasing everything leaves empty ink bands. A locked private
+     * page counts as having content (it can't be checked).
+     */
+    suspend fun hasContent(pageId: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (loadInk(pageId).isNotEmpty()) return@withContext true
+            val raw = Platform.readBytes("$root/pages/$pageId/objects.json") ?: return@withContext false
+            val obj = try {
+                objJson.decodeFromString(PageObjects.serializer(), unseal(raw).decodeToString())
+            } catch (e: LockedException) { throw e } catch (_: Exception) { return@withContext raw.isNotEmpty() }
+            obj.texts.any { it.text.isNotBlank() } || obj.images.isNotEmpty()
+        } catch (_: LockedException) {
+            true
+        }
+    }
+
     suspend fun link(a: String, b: String) {
         if (a == b) return
         val (x, y) = if (a < b) a to b else b to a

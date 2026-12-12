@@ -168,6 +168,10 @@ fun InkCanvas(
      * (which narrows the canvas) keeps the zoom. 0 = this canvas's own width.
      */
     fitWidth: Float = 0f,
+    /** Called when a stroke or erase starts on the page (the page view hides its tool panel). */
+    onInk: () -> Unit = {},
+    /** The "150% ×" chip at the top right while zoomed (the page view shows its own zoom controls instead on touch devices). */
+    zoomChip: Boolean = true,
 ) {
     BoxWithConstraints(modifier.clipToBounds().background(Sg.paper)) {
         val wPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -187,6 +191,7 @@ fun InkCanvas(
         val maxScroll by rememberUpdatedState((contentH - viewH).coerceAtLeast(0f))
         val kNow by rememberUpdatedState(k)
         val contextNow by rememberUpdatedState(onContextMenu)
+        val inkNow by rememberUpdatedState(onInk)
         val k0Now by rememberUpdatedState(k0)
         val dims by rememberUpdatedState(Triple(wPx, hPx, bottom))
         val maxScrollX by rememberUpdatedState((PAGE_W - viewW).coerceAtLeast(0f))
@@ -432,6 +437,38 @@ fun InkCanvas(
                         }
                     }
                 }
+                .pointerInput(Unit) {
+                    // Desktop: drag with the right or middle mouse button to pan,
+                    // in any tool. Runs in the Initial pass so nothing else can take the drag first; a right
+                    // click that doesn't move still opens the page menu (Modifier.onRightClick).
+                    awaitEachGesture {
+                        val first = awaitPointerEvent(PointerEventPass.Initial)
+                        val ch0 = first.changes.firstOrNull() ?: return@awaitEachGesture
+                        if (first.type != PointerEventType.Press) return@awaitEachGesture
+                        if (ch0.type != PointerType.Mouse) return@awaitEachGesture
+                        if (!isSecondaryPress(first) && !isMiddlePress(first)) return@awaitEachGesture
+                        val id = ch0.id
+                        val start = ch0.position
+                        var last = start
+                        var panning = false
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = e.changes.firstOrNull { it.id == id } ?: break
+                            if (!panning && (ch.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                panning = true
+                                last = ch.position
+                            }
+                            if (panning) {
+                                val d = ch.position - last
+                                last = ch.position
+                                scrollState.dispatchRawDelta(-d.y)
+                                hScrollState.dispatchRawDelta(-d.x)
+                                ch.consume()
+                            }
+                            if (!ch.pressed) break
+                        }
+                    }
+                }
                 .onRightClick { p -> contextNow?.invoke(p, Offset(p.x / kNow + editor.scrollX, p.y / kNow + editor.scrollY)) }
                 .scrollable(scrollState, Orientation.Vertical)
                 .scrollable(hScrollState, Orientation.Horizontal, enabled = maxScrollX > 0f)
@@ -448,6 +485,7 @@ fun InkCanvas(
                             (tool == Tool.Pen || tool == Tool.Pencil || tool == Tool.Marker)
                         ) {
                             down.consume()
+                            inkNow()
                             val t0 = down.uptimeMillis
                             fun pg(o: Offset) = Offset(o.x / kNow + editor.scrollX, o.y / kNow + editor.scrollY)
                             val first = pg(down.position)
@@ -473,19 +511,10 @@ fun InkCanvas(
                         }
                         // Desktop: drag with the middle or right mouse button (or a pen's barrel button) to pan.
                         // A right click that doesn't move opens the page's context menu instead.
-                        val rightPress = type == PointerType.Mouse && isSecondaryPress(currentEvent)
-                        if (type == PointerType.Mouse && (isMiddlePress(currentEvent) || rightPress)) {
-                            val right = rightPress
+                        // (Panning itself happens in the Initial-pass handler above; this only keeps the press from drawing.)
+                        if (type == PointerType.Mouse && (isMiddlePress(currentEvent) || isSecondaryPress(currentEvent))) {
                             down.consume()
-                            var last = down.position
-                            var moved = 0f
-                            track(down.id) { pos, _ ->
-                                val d = pos - last
-                                last = pos
-                                moved += d.getDistance()
-                                scrollState.dispatchRawDelta(-d.y)
-                                hScrollState.dispatchRawDelta(-d.x)
-                            }
+                            track(down.id) { _, _ -> }
                             // A right click that didn't move: Modifier.onRightClick opens the menu.
                             return@awaitEachGesture
                         }
@@ -502,6 +531,7 @@ fun InkCanvas(
 
                         // --- eraser (tool, or the stylus's eraser end) ---
                         if (eraserEnd || (mode == PageTool.Draw && tool == Tool.Eraser)) {
+                            inkNow()
                             editor.beginErase()
                             live.eraser = p0
                             editor.eraseAt(p0.x, p0.y, eraserR)
@@ -520,6 +550,7 @@ fun InkCanvas(
 
                         when (mode) {
                             PageTool.Draw -> {
+                                inkNow()
                                 editor.clearSelection()
                                 val t0 = down.uptimeMillis
                                 live.points.clear()
@@ -771,7 +802,7 @@ fun InkCanvas(
         }
 
         // Zoom level while zoomed in or out (top right, clear of the phone tool sheet); tap to go back to fit width.
-        if (kotlin.math.abs(editor.zoom - 1f) > 0.001f) {
+        if (zoomChip && kotlin.math.abs(editor.zoom - 1f) > 0.001f) {
             SqButton(
                 "${(editor.zoom * 100).roundToInt()}%  ×",
                 { zoomAt(1f, Offset(wPx / 2f, 0f)) },

@@ -172,6 +172,13 @@ class MapState(private val app: AppState) {
     var draggingGroup: String? = null
     var dropTarget: String? = null
 
+    /** "Link to…": the page the link starts from; the next tap on another page links them. */
+    var linkFrom by mutableStateOf<String?>(null)
+    /** Dragging a link from a tile's edge: the tile it starts from and the pointer (world units). */
+    var linkLine: Pair<Node, Pair<Float, Float>>? = null
+    /** The page tile under the pointer while dragging a link (where it would dock). */
+    var linkHover: Node? = null
+
     /** Mouse: the tile picked by a single click (its ref), outlined in orange. Double-click opens. */
     var selected by mutableStateOf<String?>(null)
 
@@ -199,8 +206,9 @@ class MapState(private val app: AppState) {
     // ------------------------------------------------------------------ sync
 
     /** Rebuilds the node list for [newScene], keeping positions of nodes that still exist. */
-    fun sync(d: MapData, newScene: String?, compactPages: Boolean) {
+    fun sync(d: MapData, newScene: String?, compactPages: Boolean, ghosts: Boolean = true) {
         val sceneChanged = newScene != scene
+        ghostsOn = ghosts
         if (sceneChanged) {
             saveNow()
             nodes.clear()
@@ -222,7 +230,8 @@ class MapState(private val app: AppState) {
             for (p in loose) upsert("lp:${p.id}", Kind.Loose, p.id, p.mapX, p.mapY).cluster = null
             // Loose pages linked into another constellation get a ghost tile too.
             val here = loose.map { it.id }.toSet()
-            for (l in d.links) {
+            // (No ghost tiles while links are hidden.)
+            if (ghosts) for (l in d.links) {
                 val (inside, other) = when {
                     l.pageA in here && l.pageB !in d.pageById -> l.pageA to l.pageB
                     l.pageB in here && l.pageA !in d.pageById -> l.pageB to l.pageA
@@ -240,7 +249,7 @@ class MapState(private val app: AppState) {
             val used = pages.mapNotNull { it.groupId }.toSet()
             for (g in validGroups) if (g !in used) upsert("eg:$g", Kind.EmptyGroup, g, null, null).cluster = g
             val here = pages.map { it.id }.toSet()
-            for (l in d.links) {
+            if (ghosts) for (l in d.links) {
                 val (inside, other) = when {
                     l.pageA in here && l.pageB !in here -> l.pageA to l.pageB
                     l.pageB in here && l.pageA !in here -> l.pageB to l.pageA
@@ -251,7 +260,7 @@ class MapState(private val app: AppState) {
                 g.anchor = "pg:$inside"
             }
         }
-        nodes.values.removeAll { !it.seen }
+        nodes.values.removeAll { !it.seen || (!ghosts && it.kind == Kind.Ghost) }
         resize()
         if (!cam.fitted) {
             if (nodes.isNotEmpty() && viewW > 1f) { prelayout(); fit(animate = false) }
@@ -270,6 +279,10 @@ class MapState(private val app: AppState) {
             else -> bump()
         }
     }
+
+    /** Ghost tiles are shown (links on). While off, none are kept, drawn or hit. */
+    var ghostsOn = true
+        private set
 
     private fun signature(): String = nodes.values.joinToString("|") { "${it.key}:${it.cluster}" }
 
@@ -681,7 +694,7 @@ class MapState(private val app: AppState) {
 
     fun hitNode(wx: Float, wy: Float): Node? {
         val pad = 6f / cam.k
-        return nodes.values.reversed().firstOrNull { it.kind != Kind.EmptyGroup && it.contains(wx, wy, pad) }
+        return nodes.values.reversed().firstOrNull { it.kind != Kind.EmptyGroup && (ghostsOn || it.kind != Kind.Ghost) && it.contains(wx, wy, pad) }
     }
 
     /** A group's name label or border (to rename or drag the whole group). */

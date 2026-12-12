@@ -2,12 +2,24 @@
 by saun_dere
 
 **Get it all out of your head.**
+Started as a little personal project. Left unsatisfied with a lot of the note-taking apps in the market, I just wanted to build something that works for me. The idea is to have the capability to do create quick notes first, and sort the organization out later.
 
 Signotes is a handwriting-first note app for pen tablets. Write and sketch on infinite pages, file them in notebooks, and see everything at once on a map of your notes: notebooks, pages and the links between them. Your notes live on your device and sync through your own OneDrive.
 
 Android tablets first; Windows, macOS and Linux desktop builds from the same code; iPad to follow.
 
 ---
+
+# Structure
+The structure of the workspace can be summarized as follows; [Constellation] -> [Notebook] -> [Pages]
+
+Notes in the app are organized around Pages - individual, infinite-scrolling canvases to draw or write in. Each page comes with it's own unique handling ID for organization and searching. Pages can be organized into Notebooks, with their own 2-digit alphanumeric identifier. Pages unassociated with notebooks are kept as loose notes, with the XX identifier. Pages can be linked with each other, the links stay even across notebooks.
+
+Constellations are individual workspaces, and are expressed in an overall Map view.
+
+Map view is the standard organizational element of the workspace. Notes and Notebooks float freely on this whiteboard. Organization works by moving Pages into Notebooks, or grouping pages and/or Notebooks together. Constellations can also be illustrated as Tree view for more organized sorting.
+
+Unneeded Notebooks can be shelved to declutter. Links will stay when notebooks get unshelved.
 
 ## Features
 

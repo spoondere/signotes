@@ -39,6 +39,7 @@ import app.signotes.ui.MapScreen
 import app.signotes.ui.OpenScreen
 import app.signotes.ui.PageScreen
 import app.signotes.ui.SettingsDialog
+import app.signotes.ui.UpdateDialog
 import app.signotes.ui.Sg
 import app.signotes.ui.SignotesTheme
 
@@ -121,6 +122,7 @@ fun App(
                 }
             }
             if (state.settingsOpen) SettingsDialog(state) { state.settingsOpen = false }
+            if (state.updates.showDialog) UpdateDialog(state)
             state.exportRequest?.let { ExportDialog(state, data, it) }
             state.importMessage?.let { ImportResultDialog(state, it) }
             state.lockDialog?.let { LockDialog(state, it) }

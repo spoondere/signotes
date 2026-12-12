@@ -2,7 +2,7 @@
 // Point the Xcode project's build configurations at this file when the iPad project is created.
 PRODUCT_NAME = Signotes
 PRODUCT_BUNDLE_IDENTIFIER = app.signotes
-MARKETING_VERSION = 1.0.0
+MARKETING_VERSION = 1.1.0
 // 1.0.0 → 1000000, the same number Android uses (1,000,000 + MAJOR·10000 + MINOR·100 + PATCH).
-CURRENT_PROJECT_VERSION = 1000000
+CURRENT_PROJECT_VERSION = 1010000
 // Author: saun_dere

@@ -9,7 +9,7 @@ package app.signotes
  */
 object AppInfo {
     const val NAME = "Signotes"
-    const val VERSION = "1.0.0"
+    const val VERSION = "1.1.0"
     const val AUTHOR = "saun_dere"
     const val COPYRIGHT = "© 2026 saun_dere"
 

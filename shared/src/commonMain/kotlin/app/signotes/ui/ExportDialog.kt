@@ -300,7 +300,6 @@ private fun PagePickList(state: AppState, data: LibraryData, onPick: (String) ->
 @Composable
 fun BackupSettings(state: AppState) {
     val open = rememberFileOpener { name, bytes -> state.importFile(name, bytes) }
-    Txt("Export and import", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
     Txt("A Signotes file is a full copy that can be imported here or on another device. Newer copies of a page replace older ones; nothing is deleted.", size = 12.sp, color = Sg.mute)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SqButton("Export…", { state.settingsOpen = false; state.exportRequest = ExportTarget.All }, size = 12.sp)

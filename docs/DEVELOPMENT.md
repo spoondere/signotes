@@ -61,6 +61,8 @@ Pushing a version tag builds a signed APK and publishes it as a GitHub release (
    ```
 4. **Tag and push:** `git tag v1.0.0 && git push origin v1.0.0`. The workflow stops if the tag doesn't match `AppInfo.VERSION`.
 
+**Windows installer:** the same tag also runs `.github/workflows/desktop-release.yml` on a Windows machine: JDK 21, `:shared:packageMsi`, and `Signotes-<version>-windows-x64.msi` (plus a SHA-256 file) attached to the same release. It waits up to 20 minutes for the Android workflow to create the release, or creates it itself. The MSI isn't code-signed yet, so SmartScreen warns on first run.
+
 **Repository secrets** (Settings → Secrets and variables → Actions): `SIGNOTES_KEYSTORE_BASE64` (the `.jks`, base64), `SIGNOTES_KEYSTORE_PASSWORD`, `SIGNOTES_KEY_ALIAS`, `SIGNOTES_KEY_PASSWORD`.
 
 **The signing key:** create it once (`keytool -genkeypair -v -keystore signotes-release.jks -alias signotes -keyalg RSA -keysize 4096 -validity 10000`), keep it outside the project (`.gitignore` excludes `*.jks`) and back it up: updates must be signed with the same key. APKs signed with it don't install over Android Studio's debug builds; uninstall those first (sync or export your notes before).
@@ -124,6 +126,27 @@ Kotlin 2.4.21 · Compose Multiplatform 1.12.2 · AGP 9.2.1 · Gradle 9.4.1 · Ro
 # Version notes (newest first)
 
 With every version bump in `AppInfo.kt`, add an entry at the top of `Changelog.entries` and a technical note here.
+
+## Version 1.1.0: in-app updates
+
+- `update/Updates.kt` reads `https://api.github.com/repos/spoondere/signotes/releases/latest` (public API, no token; 60 requests an hour per IP, so a check is at most once a day unless the user taps Check now). The tag (`v1.1.0`) is compared with `AppInfo.VERSION`; assets are picked by name: `*.apk` with `*.apk.sha256`, `*.msi` with `*.msi.sha256`, as the release workflows name them.
+- `update/UpdateManager.kt` (held by `AppState.updates`): automatic check 10 s after start and hourly after that if the last check is over 24 h old (`Prefs.updateCheck`, `lastUpdateCheck`), Skip this version (`Prefs.skippedVersion`; a manual check still shows it), download with progress, SHA-256 check, install. Automatic checks fail quietly.
+- `platform/AppUpdater` expect/actual. Android: writes the APK to `filesDir/updates/` (only the newest is kept), shares it through a FileProvider (`${applicationId}.updates`, `res/xml/update_paths.xml`) and opens the system installer with `ACTION_VIEW`. Needs `REQUEST_INSTALL_PACKAGES`; without "Install unknown apps" for Signotes it opens that setting and carries on when the app comes back to the front. Android itself refuses an APK not signed with the same key, so only release-signed builds update each other (a debug build from Android Studio will not take a release APK over it). Desktop: opens the MSI download in the browser. iOS: none.
+- UI: orange "Update to X" next to the landing footer, `UpdateDialog` (notes, progress, Update / Later / Skip / Release page), Settings → Updates.
+- **Google Play:** a Play build may not update itself and `REQUEST_INSTALL_PACKAGES` is restricted there. Before any Play release, split `github` and `play` product flavors and keep the updater, the permission and the FileProvider in `github` only (the `play` flavor would use Play In-App Updates or nothing).
+- `versionCode` 1010000.
+- **UI pass (field feedback), same version.**
+  - Page: `paneOpen` starts false; `pick()` only toggles the pane when the active tool is tapped again; `InkCanvas(onInk)` fires on stroke, erase and Boox strokes and the page closes the pane.
+  - Touch platforms (`Platform.name != "Desktop"`) and phone-width windows: undo/redo at the top left of the canvas, `ZoomControls` at the top right; `InkCanvas(zoomChip = false)` hides the old "150% ×" chip there.
+  - Clear: `SqButton(onLongClick)` (new parameter; long-press and right-click, with a small corner mark) opens Clear page / Delete page.
+  - Right-drag pan: moved to an Initial-pass `pointerInput` ahead of `onRightClick`, starting after touch slop, so nothing else takes the drag; the Main-pass branch only swallows the press.
+  - Map linking: `MapState.linkFrom` (Link to… pick mode, banner with Cancel), `linkLine` / `linkHover` for an edge drag. Edge band = 16% of the tile's short side (at least 14 px on screen, at most 30%), only for page tiles drawn as tiles (`morph > 0.5`). `MapActions.link` → `linkPages` and turns Links on.
+  - Declutter: `AppState.clutter(all, scene)` = no title, subheading or tags, no links, no saved chunks or `objects.json` (`Repository.hasContent`), not open with unsaved work. Confirmed before deleting (tombstones, so it syncs).
+  - `NotebookDialog`: dismissing a new notebook with a name runs Create (validation errors keep it open).
+  - Landing `BigCard(flipped, back)`: `rotationY` 0→180 (snaps on e-ink); the back is a black face with tiles.
+  - Settings: `SettingsSection` (open sections kept in memory for the session); the section helpers no longer print their own headings.
+  - Follow-ups: page header Delete button removed (Clear long-press, phone More menu); card backs use the front's colours, a tap outside flips back; Declutter treats "Untitled page" as untitled and checks inside the ink and objects files; link lines are trimmed to tile edges (`corner()`); with Links off `MapState.sync(ghosts = false)` drops ghost nodes and drawing and hit tests skip them.
+  - Desktop full screen: `AppState.fullscreen`; `main.kt` recreates the window (`key(full)`) undecorated and sized to its monitor's bounds instead of `WindowPlacement.Fullscreen`.
 
 ## Version 1.0.0: first public release
 

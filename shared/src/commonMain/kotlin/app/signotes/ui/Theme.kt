@@ -6,6 +6,7 @@ import app.signotes.state.AppGraph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -218,6 +219,7 @@ fun Modifier.hardShadow(offset: Dp = 6.dp, color: Color = Sg.ink): Modifier = dr
 }
 
 /** Square button: bordered, optionally filled orange (accent) or black (selected). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SqButton(
     text: String,
@@ -228,15 +230,36 @@ fun SqButton(
     enabled: Boolean = true,
     minHeight: Dp = 42.dp,
     size: TextUnit = 13.sp,
+    /** Long-press (or right-click) action; such buttons show a small corner mark. */
+    onLongClick: (() -> Unit)? = null,
 ) {
     val bg = when { accent -> Sg.acc; selected -> Sg.ink; else -> Sg.bg }
     val fg = when { !enabled -> Sg.mute; selected -> Sg.bg; else -> Sg.ink }
+    val click = if (onLongClick != null && enabled) {
+        Modifier.onRightClick { onLongClick() }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .drawBehind {
+                // Corner mark: this button has more on long-press.
+                // (this.size: the button's own `size` parameter, the text size, would shadow DrawScope.size.)
+                val m = 5.dp.toPx()
+                val inset = 2.dp.toPx()
+                val w = this.size.width
+                val h = this.size.height
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w - m - inset, h - inset)
+                    lineTo(w - inset, h - inset)
+                    lineTo(w - inset, h - m - inset)
+                    close()
+                }
+                drawPath(path, fg)
+            }
+    } else Modifier.clickable(enabled = enabled, onClick = onClick)
     Box(
         modifier
             .defaultMinSize(minHeight = minHeight, minWidth = minHeight)
             .background(bg)
             .border(Sg.border, if (enabled) Sg.ink else Sg.mute)
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(click)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

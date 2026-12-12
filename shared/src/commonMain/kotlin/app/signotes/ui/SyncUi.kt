@@ -123,7 +123,6 @@ fun StatusField(state: AppState, compact: Boolean = false) {
 @Composable
 fun SyncSettings(state: AppState) {
     val scope = rememberCoroutineScope()
-    Txt("OneDrive sync", weight = FontWeight.Bold, size = 13.sp, color = Sg.mute)
     if (!SyncConfig.configured) {
         Txt("Not set up in this build: the app's Microsoft registration (client ID) goes in sync/OneDrive.kt → SyncConfig.CLIENT_ID.", size = 12.sp, color = Sg.mute)
         return

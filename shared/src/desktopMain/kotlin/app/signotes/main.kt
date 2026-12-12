@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import java.awt.AWTEvent
 import java.awt.Dimension
 import java.awt.Toolkit
@@ -46,6 +47,21 @@ fun main() = application {
         size = DpSize((saved?.w ?: 1280f).dp, (saved?.h ?: 860f).dp),
     )
     var closing by remember { mutableStateOf(false) }
+    // The window on screen, so full screen can cover the monitor it is on.
+    val current = remember { arrayOfNulls<java.awt.Window>(1) }
+    val full = state.fullscreen
+    // Borderless full screen: a new undecorated window exactly over the monitor (Windows treats that as
+    // full screen and hides the taskbar), instead of exclusive full screen. F11 or Settings toggles it.
+    key(full) {
+    val screen = remember {
+        current[0]?.graphicsConfiguration?.bounds
+            ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
+    }
+    val fullState = if (full) rememberWindowState(
+        placement = WindowPlacement.Floating,
+        position = WindowPosition(screen.x.dp, screen.y.dp),
+        size = DpSize(screen.width.dp, screen.height.dp),
+    ) else null
     Window(
         visible = !closing,
         onCloseRequest = {
@@ -63,16 +79,20 @@ fun main() = application {
         },
         title = "Signotes",
         icon = appIcon(),
-        state = win,
+        state = fullState ?: win,
+        undecorated = full,
+        resizable = !full,
         onPreviewKeyEvent = { e ->
             if (e.type == KeyEventType.KeyDown && e.key == Key.F11) {
-                win.placement = if (win.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
+                if (!full) rememberPlacement(win)
+                state.fullscreen = !full
                 true
             } else {
                 Keys.handle(state, e)
             }
         },
     ) {
+        current[0] = window
         window.minimumSize = Dimension(480, 560)
         // Mouse back / forward buttons (buttons 4 and 5): one level up, or back into the last page.
         DisposableEffect(Unit) {
@@ -88,6 +108,7 @@ fun main() = application {
             onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
         }
         App()
+    }
     }
 }
 
@@ -107,6 +128,7 @@ private fun rememberPlacement(win: WindowState) {
         WindowPlacement.Maximized -> old.copy(maximized = true)
         WindowPlacement.Fullscreen -> old
     }
+    if (state.fullscreen) return
     state.updatePrefs { it.copy(window = next) }
 }
 

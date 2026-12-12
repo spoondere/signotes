@@ -11,6 +11,24 @@ object Changelog {
 
     /** Public releases. */
     val entries: List<Entry> = listOf(
+        Entry("1.1.0", "11 Dec 2026", "In-app updates and a UI pass", listOf(
+            "Page: the tool panel stays closed until you tap the active tool again, and hides when you start writing.",
+            "Phones and tablets: undo and redo sit at the top of the page, away from your palm; zoom − / % / + at the top right.",
+            "Long-press (or right-click) Clear for Clear page or Delete page; the separate Delete button is gone.",
+            "Desktop: drag with the right (or middle) mouse button to pan the page, in any tool.",
+            "Map: Link to… on a page's long-press menu, then tap the other page. Or drag from a page tile's edge to another tile to link them; the middle still moves the tile.",
+            "Map: Declutter deletes empty untitled pages on the map on screen; long-press it to look inside every notebook too.",
+            "Map: link lines stop at the tile edges instead of running underneath, and turning Links off hides ghost tiles too.",
+            "New notebook: tapping outside the dialog with a name typed creates the notebook instead of losing it.",
+            "Landing: long-press New or Map and the card flips over. New offers page, notebook or constellation; Map shows your constellations, then More… for the full list. Tap outside the card to turn it back.",
+            "Settings are grouped into sections you open and close.",
+            "Desktop: borderless full screen with F11 or Settings → Display.",
+            "Signotes checks GitHub once a day for a newer release; turn this off in Settings → Updates.",
+            "When there is one, \"Update to …\" shows at the foot of the landing page, with the release notes.",
+            "Android: downloads the APK, checks its SHA-256 and opens Android's installer. Allow \"Install unknown apps\" for Signotes the first time.",
+            "Desktop: opens the new installer download in your browser.",
+            "Skip a version you don't want; Settings → Updates has Check now.",
+        )),
         Entry("1.0.0", "10 Dec 2026", "First public release", listOf(
             "Handwriting-first notes on infinite pages: pen, pencil, marker, highlighter, fill and eraser, text boxes and images.",
             "A map of your notes: notebooks, groups, folders, loose pages and links, plus tree view, search and a shelf.",

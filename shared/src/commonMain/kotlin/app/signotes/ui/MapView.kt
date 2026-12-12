@@ -76,6 +76,8 @@ class MapActions(
     val menu: (MapTarget, Offset) -> Unit,
     val renameGroup: (String) -> Unit,
     val renameFolder: (String) -> Unit,
+    /** Links two pages (from "Link to…" or a link dragged from a tile's edge). */
+    val link: (String, String) -> Unit = { _, _ -> },
 )
 
 /**
@@ -94,7 +96,8 @@ fun MapView(
     modifier: Modifier = Modifier,
     drift: Boolean = false,
 ) {
-    LaunchedEffect(data, scene, compactPages) { map.sync(data, scene, compactPages) }
+    // Ghost tiles (pages linked from elsewhere) show only with links.
+    LaunchedEffect(data, scene, compactPages, showLinks) { map.sync(data, scene, compactPages, ghosts = showLinks) }
     SideEffect { map.drift = drift }
     LaunchedEffect(map.wake) {
         while (map.needsFrames()) {
@@ -168,6 +171,11 @@ private fun Modifier.mapGestures(map: MapState, rootPos: () -> Offset, latest: (
         val group = if (node == null) map.hitGroupHandle(wx, wy) else null
         val folder = if (node == null && group == null) map.hitFolderLabel(wx, wy) else null
         val slop = viewConfiguration.touchSlop
+        // A page tile grabbed near its edge (tiles shown, not squares) drags out a link instead of moving.
+        val edgeGrab = node != null && (node.kind == Kind.Page || node.kind == Kind.Loose) && map.morph > 0.5f && run {
+            val band = max(min(node.w, node.h) * 0.16f, 14f / map.cam.k).coerceAtMost(min(node.w, node.h) * 0.3f)
+            kotlin.math.abs(wx - node.x) > node.w / 2 - band || kotlin.math.abs(wy - node.y) > node.h / 2 - band
+        }
 
         // Middle mouse button: pans, wherever it's pressed (over a tile too).
         if (down.type == PointerType.Mouse && isMiddlePress(currentEvent)) {
@@ -231,7 +239,8 @@ private fun Modifier.mapGestures(map: MapState, rootPos: () -> Offset, latest: (
 
         when (outcome) {
             null -> when {
-                // Mouse: click and hold moves the tile (or group); on empty space it pans.
+                // Mouse: click and hold moves the tile (or group), or drags a link from its edge; on empty space it pans.
+                mouse && edgeGrab -> dragLink(map, node!!, down.id, actions.link)
                 mouse && node != null && node.kind != Kind.EmptyGroup -> {
                     map.selected = node.ref
                     dragNode(map, node, down.id, wx - node.x, wy - node.y)
@@ -257,7 +266,13 @@ private fun Modifier.mapGestures(map: MapState, rootPos: () -> Offset, latest: (
                     }
                 }
             }
-            1 -> if (!mouse) openTarget() else {
+            1 -> if (map.linkFrom != null) {
+                // "Link to…": a tap on another page links it; a tap anywhere else cancels.
+                val from = map.linkFrom
+                map.linkFrom = null
+                map.tick++
+                if (node != null && (node.kind == Kind.Page || node.kind == Kind.Loose) && node.ref != from && from != null) actions.link(from, node.ref)
+            } else if (!mouse) openTarget() else {
                 // Mouse: a single click selects, a double click opens.
                 val key = node?.ref ?: group?.id?.let { "g:$it" } ?: folder?.id?.let { "f:$it" }
                 val now = currentEvent.changes.firstOrNull()?.uptimeMillis ?: down.uptimeMillis
@@ -272,6 +287,7 @@ private fun Modifier.mapGestures(map: MapState, rootPos: () -> Offset, latest: (
                 }
             }
             2 -> when {
+                edgeGrab -> dragLink(map, node!!, down.id, actions.link)
                 node != null && node.kind != Kind.EmptyGroup -> {
                     if (mouse) map.selected = node.ref
                     dragNode(map, node, down.id, wx - node.x, wy - node.y)
@@ -299,6 +315,43 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dra
         ch.consume()
     }
     map.endDrag(node)
+}
+
+/**
+ * Where the line from the centre of tile [n] towards (x, y) leaves the tile: link lines aim at tile
+ * centres but stop at the tile edges, so none shows through a tile.
+ */
+private fun corner(n: Node, x: Float, y: Float): Offset {
+    val dx = x - n.x
+    val dy = y - n.y
+    val tx = if (dx != 0f) (n.w / 2) / kotlin.math.abs(dx) else Float.MAX_VALUE
+    val ty = if (dy != 0f) (n.h / 2) / kotlin.math.abs(dy) else Float.MAX_VALUE
+    val t = min(min(tx, ty), 1f)
+    return Offset(n.x + dx * t, n.y + dy * t)
+}
+
+/** Link line ends for two tiles: the centre-to-centre line, trimmed to each tile's edge. */
+private fun corners(a: Node, b: Node): Pair<Offset, Offset> = corner(a, b.x, b.y) to corner(b, a.x, a.y)
+
+/** Draws a link line from [from] to the pointer; released over another page tile, links the two. */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dragLink(
+    map: MapState, from: Node, id: androidx.compose.ui.input.pointer.PointerId, link: (String, String) -> Unit,
+) {
+    while (true) {
+        val e = awaitPointerEvent()
+        val ch = e.changes.firstOrNull { it.id == id }
+        if (ch == null || !ch.pressed) break
+        val (px, py) = map.toWorld(ch.position.x, ch.position.y)
+        map.linkLine = from to (px to py)
+        map.linkHover = map.hitNode(px, py)?.takeIf { it !== from && (it.kind == Kind.Page || it.kind == Kind.Loose) }
+        map.tick++
+        ch.consume()
+    }
+    val target = map.linkHover
+    map.linkLine = null
+    map.linkHover = null
+    map.tick++
+    if (target != null) link(from.ref, target.ref)
 }
 
 /** Moves a group's rectangle and pages with the pointer until it lifts. */
@@ -420,24 +473,35 @@ private fun DrawScope.drawMap(map: MapState, d: MapData, ink: Ink, showLinks: Bo
                     if (!drawn.add(key)) continue
                     val p = map.nodes[ka] ?: continue
                     val q = map.nodes[kb] ?: continue
-                    drawLine(LINK, Offset(p.x, p.y), Offset(q.x, q.y), hair, pathEffect = DASH_FINE)
+                    val (pa, qa) = corners(p, q)
+                    drawLine(LINK, pa, qa, hair, pathEffect = DASH_FINE)
                 }
             } else {
                 for (l in d.links) {
                     val p = map.nodes["pg:${l.pageA}"] ?: continue
                     val q = map.nodes["pg:${l.pageB}"] ?: continue
-                    drawLine(LINK, Offset(p.x, p.y), Offset(q.x, q.y), hair * 1.3f)
+                    val (pa, qa) = corners(p, q)
+                    drawLine(LINK, pa, qa, hair * 1.3f)
                 }
             }
         }
-        for (n in map.nodes.values) if (n.kind == Kind.Ghost) {
+        if (showLinks) for (n in map.nodes.values) if (n.kind == Kind.Ghost) {
             val a = map.nodes[n.anchor ?: ""] ?: continue
-            drawLine(GHOST_LINE, Offset(n.x, n.y), Offset(a.x, a.y), hair, pathEffect = DASH_FINE)
+            val (na, aa) = corners(n, a)
+            drawLine(GHOST_LINE, na, aa, hair, pathEffect = DASH_FINE)
+        }
+
+        // a link being dragged from a tile's edge
+        map.linkLine?.let { (n, p) ->
+            val hover = map.linkHover
+            val (start, end) = if (hover != null) corners(n, hover) else corner(n, p.first, p.second) to Offset(p.first, p.second)
+            drawLine(Sg.acc, start, end, 3f / k)
+            drawCircle(Sg.acc, 7f / k, end)
         }
 
         // nodes (the one being dragged goes on top)
         val dragged = map.dragging
-        for (n in map.nodes.values) if (n !== dragged) {
+        for (n in map.nodes.values) if (n !== dragged && (showLinks || n.kind != Kind.Ghost)) {
             if (map.drift) {
                 val o = driftOffset(n, map.driftClock)
                 translate(o.x, o.y) { drawNode(map, d, n, ink, showLabels) }
@@ -461,6 +525,14 @@ private fun DrawScope.drawMap(map: MapState, d: MapData, ink: Ink, showLinks: Bo
                 val ly = tn.y - tn.h / 2 - 40f / k
                 drawRect(Sg.acc, Offset(tn.x - 4f / k, ly - 4f / k), Size(220f / k, 30f / k))
                 text(ink, label, tn.x + 4f / k, ly, 15f / k, FontWeight.Bold, Color.White, 210f / k)
+            }
+        }
+
+        // linking: the page it starts from and the page it would dock to
+        for (key in listOfNotNull(map.linkFrom?.let { lf -> map.nodes.values.firstOrNull { it.ref == lf && it.kind != Kind.Ghost }?.key }, map.linkLine?.first?.key, map.linkHover?.key)) {
+            map.nodes[key]?.let { n ->
+                val p = 8f
+                drawRect(Sg.acc, Offset(n.x - n.w / 2 - p, n.y - n.h / 2 - p), Size(n.w + 2 * p, n.h + 2 * p), style = Stroke(4f / k))
             }
         }
 

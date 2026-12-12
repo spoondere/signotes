@@ -97,6 +97,10 @@ data class Prefs(
     val tabTitles: Map<String, String> = emptyMap(),
     /** Constellations whose private pages' older plain images were encrypted on this device (once, after unlock). */
     val imagesSealed: List<String> = emptyList(),
+    /** Updates: check GitHub once a day, when it last checked, and a version the user chose to skip. */
+    val updateCheck: Boolean = true,
+    val lastUpdateCheck: Long = 0L,
+    val skippedVersion: String = "",
 )
 
 /** Desktop window placement, in dp. */

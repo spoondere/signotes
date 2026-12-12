@@ -480,6 +480,33 @@ class AppState(private val scope: CoroutineScope) {
     // ---- links ----
 
     fun linkPages(a: String, b: String) { scope.launch { repo.link(a, b) } }
+
+    // ---- declutter ----
+
+    /**
+     * Empty untitled pages: no title, subheading or tags, nothing saved on them, not open with
+     * unsaved work, and no links. [all] = everywhere in this constellation; otherwise the map on
+     * screen ([scene]: a notebook's pages, or null for the loose pages).
+     */
+    suspend fun clutter(all: Boolean, scene: String?): List<PageEntity> {
+        val linked = links.value.flatMap { listOf(it.pageA, it.pageB) }.toSet()
+        return pages.value.filter { p ->
+            (all || p.notebookId == scene) &&
+                isUntitled(p.title) && p.subheading.isBlank() && (p.tags.isBlank() || p.tags == "[]") &&
+                p.id !in linked &&
+                editors[p.id]?.let { it.isEmpty && !it.dirty } != false
+        }.filter { !repo.hasContent(it.id) }
+    }
+
+    /** A page title nobody has typed: blank, or the "Untitled page" new pages start with. */
+    private fun isUntitled(t: String) = t.isBlank() || t.trim().equals("Untitled page", true) || t.trim().equals("Untitled", true)
+
+    /** Deletes the pages [clutter] found (each is kept as a tombstone so the delete syncs). */
+    fun declutter(found: List<PageEntity>) {
+        scope.launch {
+            found.forEach { p -> repo.deletePage(p); closeTab(p.id) }
+        }
+    }
     fun unlinkPages(a: String, b: String) {
         scope.launch {
             repo.unlink(a, b)
@@ -955,8 +982,15 @@ class AppState(private val scope: CoroutineScope) {
 
     val hasPassword: Boolean get() = prefs.lock != null
 
+    /** Desktop: borderless full screen (F11, or Settings → Display). */
+    var fullscreen by mutableStateOf(false)
+
+    /** In-app updates from GitHub Releases. */
+    val updates = app.signotes.update.UpdateManager(scope, { prefs }, ::updatePrefs)
+
     init {
         attach(repo)
+        updates.start()
         // Started in Main instead of a private constellation (see activeId): leave its page too.
         if (prefs.activeConstellation != activeId) updatePrefs { p ->
             p.copy(
@@ -1046,6 +1080,7 @@ class AppState(private val scope: CoroutineScope) {
 
     fun onForeground() {
         foreground = true
+        updates.onForeground()
         leaveSyncJob?.cancel()
         leaveSyncJob = null
         if (backgroundedAt != null) syncNow()
